@@ -1,12 +1,10 @@
 
-name: RC OFITSIANT APK
+name: RC OFITSIANT — Automatic APK Builder
 
 on:
   workflow_dispatch:
   push:
-    paths:
-      - "RC-OFITSIANT-1.0.0-ANDROID-TEST.zip"
-      - ".github/workflows/android-from-zip.yml"
+    branches: [main, master]
 
 permissions:
   contents: read
@@ -19,18 +17,36 @@ jobs:
       - name: Repositoryni yuklash
         uses: actions/checkout@v4
 
-      - name: ZIPni ochish
+      - name: Eng yangi ZIPni avtomatik topish
+        id: source
         run: |
-          mkdir -p app
-          unzip -oq RC-OFITSIANT-1.0.0-ANDROID-TEST.zip -d app
-          test -f app/package.json
+          ZIP=$(find . -maxdepth 1 -type f \
+            -iname 'RC-OFITSIANT-*.zip' \
+            -printf '%T@ %p\n' | sort -nr | head -n 1 | cut -d' ' -f2-)
 
-      - name: Node.js
+          if [ -z "$ZIP" ]; then
+            echo "RC OFITSIANT ZIP topilmadi!"
+            exit 1
+          fi
+
+          echo "Tanlangan ZIP: $ZIP"
+          echo "zip=$ZIP" >> "$GITHUB_OUTPUT"
+
+      - name: ZIPni tekshirish va ochish
+        run: |
+          unzip -t "${{ steps.source.outputs.zip }}"
+          mkdir -p app
+          unzip -oq "${{ steps.source.outputs.zip }}" -d app
+          test -f app/package.json
+          test -f app/capacitor.config.ts
+          test -d app/src
+
+      - name: Node.js o‘rnatish
         uses: actions/setup-node@v4
         with:
           node-version: 22
 
-      - name: Java
+      - name: Java o‘rnatish
         uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -38,19 +54,35 @@ jobs:
 
       - name: Kutubxonalarni o‘rnatish
         working-directory: app
-        run: npm install
+        run: npm install --no-audit --no-fund
 
-      - name: Web build
+      - name: Ilovani yig‘ish
         working-directory: app
         run: npm run build
 
-      - name: Android qo‘shish
+      - name: Android platformasini qo‘shish
         working-directory: app
         run: npx cap add android
 
-      - name: Android sync
+      - name: Androidni sinxronlash
         working-directory: app
         run: npx cap sync android
+
+      - name: LAN HTTP ruxsatini yoqish
+        working-directory: app
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("android/app/src/main/AndroidManifest.xml")
+          s = p.read_text()
+          if "android:usesCleartextTraffic" not in s:
+              s = s.replace(
+                  "<application ",
+                  '<application android:usesCleartextTraffic="true" ',
+                  1
+              )
+          p.write_text(s)
+          PY
 
       - name: APK yig‘ish
         working-directory: app/android
@@ -58,8 +90,9 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleDebug
 
-      - name: APK olish
+      - name: APKni saqlash
         uses: actions/upload-artifact@v4
         with:
           name: RC-OFITSIANT-APK
           path: app/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
