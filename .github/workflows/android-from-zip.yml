@@ -1,0 +1,65 @@
+
+name: RC OFITSIANT APK
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "RC-OFITSIANT-1.0.0-ANDROID-TEST.zip"
+      - ".github/workflows/android-from-zip.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Repositoryni yuklash
+        uses: actions/checkout@v4
+
+      - name: ZIPni ochish
+        run: |
+          mkdir -p app
+          unzip -oq RC-OFITSIANT-1.0.0-ANDROID-TEST.zip -d app
+          test -f app/package.json
+
+      - name: Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Kutubxonalarni o‘rnatish
+        working-directory: app
+        run: npm install
+
+      - name: Web build
+        working-directory: app
+        run: npm run build
+
+      - name: Android qo‘shish
+        working-directory: app
+        run: npx cap add android
+
+      - name: Android sync
+        working-directory: app
+        run: npx cap sync android
+
+      - name: APK yig‘ish
+        working-directory: app/android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: APK olish
+        uses: actions/upload-artifact@v4
+        with:
+          name: RC-OFITSIANT-APK
+          path: app/android/app/build/outputs/apk/debug/app-debug.apk
